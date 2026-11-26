@@ -111,7 +111,9 @@ the scaling branch at all.
 - **One scale, applied at startup, plus `WM_DPICHANGED`.** There is no continuous
   per-control re-layout while dragging a window between monitors, and no
   `TableLayoutPanel` re-arranging — that is WinForms' job once the form is the
-  right size.
+  right size. If `WM_DPICHANGED` arrives before `OnShown` (a window created on the
+  second monitor), the handler marks the form as scaled so `FitToDpi` does not
+  apply the absolute factor a second time.
 - **DPI awareness is your call.** Call `DpiAwareness.EnablePerMonitor()` (or ship a
   manifest) before creating any window. Without it Windows virtualizes the app,
   `GetDpiForSystem()` answers 96, and the scaling code correctly does nothing —

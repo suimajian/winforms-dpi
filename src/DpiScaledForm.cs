@@ -88,6 +88,11 @@ namespace WinformsDpi
                 _appliedFactor = factor;
             }
 
+            // WM_DPICHANGED can arrive before OnShown (a window created on the second
+            // monitor). Without this, FitToDpi would then scale the already-scaled
+            // layout again, this time by the absolute factor.
+            _scaled = true;
+
             try
             {
                 NativeRect suggested = (NativeRect)Marshal.PtrToStructure(m.LParam, typeof(NativeRect));
