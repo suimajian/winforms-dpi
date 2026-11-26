@@ -1,0 +1,23 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  compile:
+    # WinForms targets .NET Framework 4.x; the in-box csc.exe only exists on Windows.
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile sample
+        shell: pwsh
+        run: ./build.ps1
+      - name: Smoke check the binary
+        shell: pwsh
+        run: |
+          $exe = "build\SampleForm.exe"
+          if (-not (Test-Path $exe)) { throw "build produced no $exe" }
+          "{0:N0} bytes" -f (Get-Item $exe).Length
