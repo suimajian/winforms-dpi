@@ -12,6 +12,25 @@ WinForms app meets a high-DPI monitor, plus the reason each one exists.
 
 Targets .NET Framework 4.0+ (compiles with the `csc.exe` that ships with Windows). The DPI API itself — `GetDpiForWindow` / `GetDpiForSystem` — only exists from **Windows 10 1607**; on Windows 7/8.1 the helpers resolve it at runtime, find nothing, and fall back to 96 DPI, so the form simply does not scale instead of throwing `EntryPointNotFoundException` at first paint.
 
+## Getting it
+
+**There is no NuGet package and no binary release.** These are three source files
+you copy into your project (or link from a clone) — a NuGet package would have to
+pick a target framework and a strong name for you, and neither is needed to call
+`GetProcAddress`:
+
+```powershell
+git clone https://github.com/suimajian/winforms-dpi
+Copy-Item winforms-dpi\src\*.cs <your-project>\
+```
+
+`build.ps1` compiles the sample with the in-box compiler, so there is no SDK,
+NuGet restore or MSBuild step involved:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1
+```
+
 ## 1. Text is clipped at 150% and above
 
 The symptom is not "small text". It is a label with `Height = 20` rendering a
