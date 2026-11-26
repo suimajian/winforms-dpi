@@ -30,6 +30,11 @@ namespace WinformsDpi
         /// happily return 96 on a 175% monitor. For a process that is not per-monitor
         /// aware the two agree anyway; the fallback only matters when the handle does
         /// not exist yet.
+        ///
+        /// On Windows 7/8.1 the API does not exist at all: <see cref="Native"/> looks
+        /// the entry points up at runtime, returns 0, and this property falls back to
+        /// 96 — the form simply does not scale, instead of throwing
+        /// <c>EntryPointNotFoundException</c> during the first paint.
         /// </summary>
         public float DpiFactor
         {
@@ -37,9 +42,11 @@ namespace WinformsDpi
             {
                 uint dpi = 0;
                 if (IsHandleCreated)
-                    dpi = Native.GetDpiForWindow(Handle);
+                    dpi = Native.WindowDpi(Handle);
                 if (dpi == 0)
-                    dpi = Native.GetDpiForSystem();
+                    dpi = Native.SystemDpi();
+                if (dpi == 0)
+                    dpi = (uint)CreateGraphics().DpiX;   // GDI's opinion, 96 on old systems
                 return dpi == 0 ? 1f : dpi / 96f;
             }
         }
