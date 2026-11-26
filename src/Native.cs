@@ -76,6 +76,59 @@ namespace WinformsDpi
             return _getDpiForWindow(hwnd);
         }
 
+        // ---- DPI awareness, also runtime-resolved --------------------------
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate bool SetProcessDpiAwarenessContextSignature(IntPtr context);
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate int SetProcessDpiAwarenessSignature(int value);
+
+        private static IntPtr _shcore;
+        private static SetProcessDpiAwarenessContextSignature _setAwarenessContext;
+        private static SetProcessDpiAwarenessSignature _setAwareness;
+        private static bool _awarenessResolved;
+
+        private static void ResolveAwareness()
+        {
+            if (_awarenessResolved)
+                return;
+            _awarenessResolved = true;
+            if (User32 != IntPtr.Zero)
+            {
+                IntPtr proc = GetProcAddress(User32, "SetProcessDpiAwarenessContext");
+                if (proc != IntPtr.Zero)
+                    _setAwarenessContext = (SetProcessDpiAwarenessContextSignature)
+                        Marshal.GetDelegateForFunctionPointer(proc, typeof(SetProcessDpiAwarenessContextSignature));
+            }
+            _shcore = LoadLibrary("shcore.dll");
+            if (_shcore != IntPtr.Zero)
+            {
+                IntPtr proc = GetProcAddress(_shcore, "SetProcessDpiAwareness");
+                if (proc != IntPtr.Zero)
+                    _setAwareness = (SetProcessDpiAwarenessSignature)
+                        Marshal.GetDelegateForFunctionPointer(proc, typeof(SetProcessDpiAwarenessSignature));
+            }
+        }
+
+        /// <summary>Win10 1703+. Returns false when the API is missing or the value is rejected.</summary>
+        internal static bool SetProcessDpiAwarenessContext(int value)
+        {
+            ResolveAwareness();
+            if (_setAwarenessContext == null)
+                return false;
+            return _setAwarenessContext(new IntPtr(value));
+        }
+
+        /// <summary>Win8.1+ (shcore). Returns true on S_OK.</summary>
+        internal static bool SetProcessDpiAwareness(int value)
+        {
+            ResolveAwareness();
+            if (_setAwareness == null)
+                return false;
+            return _setAwareness(value) == 0;
+        }
+
         // ---- job objects -------------------------------------------------
 
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]

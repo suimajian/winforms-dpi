@@ -1,5 +1,6 @@
 using System;
 using System.Drawing;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
 namespace WinformsDpi
@@ -19,7 +20,16 @@ namespace WinformsDpi
     /// </summary>
     public class DpiScaledForm : Form
     {
+        private const int WM_DPICHANGED = 0x02E0;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct NativeRect
+        {
+            internal int Left, Top, Right, Bottom;
+        }
+
         private bool _scaled;
+        private float _appliedFactor = 1f;
 
         /// <summary>
         /// DPI divided by 96: 1.0 at 100%, 1.75 at 175%.
@@ -58,6 +68,44 @@ namespace WinformsDpi
         }
 
         /// <summary>
+        /// Handles WM_DPICHANGED, which only arrives when the process is per-monitor
+        /// aware (see <see cref="DpiAwareness"/>). Windows suggests a new window
+        /// rectangle in lParam for the monitor the window just moved to; the layout is
+        /// rescaled by the ratio between the old and the new factor, and the suggested
+        /// rectangle wins on position and size.
+        /// </summary>
+        protected override void WndProc(ref Message m)
+        {
+            base.WndProc(ref m);
+            if (m.Msg != WM_DPICHANGED || m.LParam == IntPtr.Zero)
+                return;
+
+            float factor = DpiFactor;
+            if (factor > 0f && Math.Abs(factor - _appliedFactor) > 0.001f)
+            {
+                float ratio = factor / _appliedFactor;
+                Scale(new SizeF(ratio, ratio));
+                _appliedFactor = factor;
+            }
+
+            try
+            {
+                NativeRect suggested = (NativeRect)Marshal.PtrToStructure(m.LParam, typeof(NativeRect));
+                Bounds = new Rectangle(
+                    suggested.Left,
+                    suggested.Top,
+                    suggested.Right - suggested.Left,
+                    suggested.Bottom - suggested.Top);
+            }
+            catch (ArgumentException)
+            {
+                // A malformed lParam is not worth crashing over.
+            }
+
+            OnScaled(factor);
+        }
+
+        /// <summary>
         /// Scale every child control by the DPI factor, then let the subclass fix up
         /// whatever pixel arithmetic WinForms cannot scale (column widths, splitter
         /// distances, MinimumSize).
@@ -76,6 +124,7 @@ namespace WinformsDpi
 
             _scaled = true;
             Scale(new SizeF(factor, factor));
+            _appliedFactor = factor;
             OnScaled(factor);
         }
 

@@ -12,6 +12,7 @@ New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
     (Join-Path $PSScriptRoot 'src\Native.cs') `
     (Join-Path $PSScriptRoot 'src\DpiScaledForm.cs') `
     (Join-Path $PSScriptRoot 'src\KillOnCloseJob.cs') `
+    (Join-Path $PSScriptRoot 'src\DpiAwareness.cs') `
     (Join-Path $PSScriptRoot 'samples\SampleForm.cs')
 
 if ($LASTEXITCODE -ne 0) { throw "csc failed with exit code $LASTEXITCODE" }

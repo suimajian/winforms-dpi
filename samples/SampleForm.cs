@@ -16,8 +16,16 @@ namespace WinformsDpi
         private Process _child;
         private KillOnCloseJob _job;
 
-        public SampleForm()
+        private readonly bool _perMonitor;
+
+        public SampleForm() : this(false)
         {
+        }
+
+        public SampleForm(bool perMonitor)
+        {
+            _perMonitor = perMonitor;
+
             Text = "winforms-dpi sample";
             ClientSize = new Size(420, 200);
 
@@ -37,14 +45,26 @@ namespace WinformsDpi
         protected override void OnScaled(float factor)
         {
             // Pixel arithmetic WinForms cannot scale for us: a fixed-width button is
-            // fine, but a column width or splitter distance usually is not.
-            _spawn.Width = (int)Math.Round(_spawn.Width * factor);
+            // fine, but a column width or splitter distance usually is not. Called
+            // again after a DPI change, so derive from the base width instead of
+            // multiplying what is already multiplied.
+            _spawn.Width = (int)Math.Round(180 * factor);
+            RefreshDpiLabel();
+        }
+
+        private void RefreshDpiLabel()
+        {
+            uint dpi = Native.WindowDpi(Handle);
+            if (dpi == 0)
+                dpi = Native.SystemDpi();
+            _dpiLabel.Text = string.Format("DPI {0} - factor {1:0.00} - {2}",
+                dpi, DpiFactor, _perMonitor ? "per-monitor" : "system");
         }
 
         protected override void OnShown(EventArgs e)
         {
             base.OnShown(e);
-            _dpiLabel.Text = string.Format("DPI {0} - factor {1:0.00}", Native.GetDpiForWindow(Handle), DpiFactor);
+            RefreshDpiLabel();
 
             // Created once and kept for the lifetime of the window: disposing it here
             // would kill any child that is already assigned.
@@ -75,12 +95,13 @@ namespace WinformsDpi
         {
             // Without this the process is DPI-unaware: Windows reports 96 to it, the
             // OS bitmap-stretches the window, and GetDpiForSystem() returns 96 even on
-            // a 175% display. A manifest does the same job; the call keeps the sample
-            // to one file.
-            Native.SetProcessDPIAware();
+            // a 175% display. Per-monitor is what makes WM_DPICHANGED arrive when the
+            // window is dragged to a monitor with a different scale; the fallbacks
+            // inside DpiAwareness keep Windows 7/8.1 working.
+            bool perMonitor = DpiAwareness.EnablePerMonitor();
 
             Application.EnableVisualStyles();
-            Application.Run(new SampleForm());
+            Application.Run(new SampleForm(perMonitor));
         }
     }
 }

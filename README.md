@@ -5,7 +5,8 @@ WinForms app meets a high-DPI monitor, plus the reason each one exists.
 
 | File | What it fixes |
 | --- | --- |
-| `src/DpiScaledForm.cs` | a form that never scales its own pixel constants at 125%+ |
+| `src/DpiScaledForm.cs` | a form that never scales its own pixel constants at 125%+, and stays sharp when moved between monitors |
+| `src/DpiAwareness.cs` | per-monitor awareness without adding a manifest |
 | `src/KillOnCloseJob.cs` | a child process that survives the shell being killed |
 | `samples/SampleForm.cs` | both together, small enough to run |
 
@@ -46,14 +47,26 @@ Declare DPI awareness first (`SetProcessDPIAware()`, or a manifest) — otherwis
 Windows keeps reporting 96 to the process and no scaling code can help. The
 sample calls it for that reason.
 
-### Scope: one scale, at startup
+### Per-monitor, if you ask for it
 
-This is *system-aware* behaviour, not per-monitor. The form scales once in
-`OnShown`; drag it to a monitor with a different scale and Windows will
-bitmap-stretch it, which is the blur this library exists to avoid. Doing it
-properly needs a manifest with `dpiAwareness = PerMonitorV2`, a `WM_DPICHANGED`
-handler that resizes to the suggested rectangle, and re-scaling — that is a
-different, larger piece of work and deliberately not claimed here.
+`DpiScaledForm` scales once in `OnShown` and again on every `WM_DPICHANGED`, so
+dragging the window to a monitor with a different scale keeps the layout sharp
+instead of letting Windows bitmap-stretch it. The message only arrives if the
+process is per-monitor aware, which needs one call before any window exists:
+
+```csharp
+[STAThread]
+static void Main()
+{
+    DpiAwareness.EnablePerMonitor();   // v2 → per-monitor → system, runtime-resolved
+    Application.Run(new MainForm());
+}
+```
+
+A manifest with `dpiAwareness = PerMonitorV2` is better when you can add one: it
+takes effect before the runtime starts, while this call happens after. What this
+does *not* do is scale fonts — only the layout; WinForms already renders text at
+the monitor's DPI once the process is aware.
 
 ## 2. The worker outlives the shell
 
