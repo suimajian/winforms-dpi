@@ -106,6 +106,26 @@ then run `build\SampleForm.exe`. At 100% the label reads `factor 1.00` and the
 window stays 420×200 — which is also why a reviewer on a 100% machine cannot see
 the scaling branch at all.
 
+## Scope and non-goals
+
+- **One scale, applied at startup, plus `WM_DPICHANGED`.** There is no continuous
+  per-control re-layout while dragging a window between monitors, and no
+  `TableLayoutPanel` re-arranging — that is WinForms' job once the form is the
+  right size.
+- **DPI awareness is your call.** Call `DpiAwareness.EnablePerMonitor()` (or ship a
+  manifest) before creating any window. Without it Windows virtualizes the app,
+  `GetDpiForSystem()` answers 96, and the scaling code correctly does nothing —
+  the sample printed exactly that on its first run.
+- **Windows only, and per-monitor v2 needs Windows 10 1607+.** On Windows 7/8.1
+  the entry points are resolved with `GetProcAddress` and step down to system
+  awareness instead of throwing `EntryPointNotFoundException`.
+- **Column widths are not automatic.** Override `OnScaled(float factor)` and set
+  list/ListView widths from the base size (`Math.Round(base * factor)`), not by
+  multiplying the current width — otherwise moving between monitors compounds the
+  factor.
+- **`KillOnCloseJob` kills the process tree you assign.** A child that re-parents
+  itself or starts a service escapes the job by design; this is not a sandbox.
+
 ## Licence
 
 MIT.
