@@ -17,18 +17,23 @@ Targets .NET Framework 4.0+ (compiles with the `csc.exe` that ships with Windows
 **There is no NuGet package and no binary release.** These are three source files
 you copy into your project (or link from a clone) — a NuGet package would have to
 pick a target framework and a strong name for you, and neither is needed to call
-`GetProcAddress`:
+`GetProcAddress`.
+
+Fastest route, about a minute: [download the source zip from the v0.1.0
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.0/winforms-dpi-0.1.0-src.zip),
+unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
+so there is no SDK, NuGet restore or MSBuild step involved:
+
+```powershell
+Expand-Archive winforms-dpi-0.1.0-src.zip -DestinationPath .
+powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
+```
+
+Or clone, if you would rather track changes:
 
 ```powershell
 git clone https://github.com/suimajian/winforms-dpi
 Copy-Item winforms-dpi\src\*.cs <your-project>\
-```
-
-`build.ps1` compiles the sample with the in-box compiler, so there is no SDK,
-NuGet restore or MSBuild step involved:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File build.ps1
 ```
 
 ## 1. Text is clipped at 150% and above
