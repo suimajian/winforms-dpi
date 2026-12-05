@@ -107,6 +107,10 @@ _job.Assign(child);                   // assign before the child spawns its own
 The job carries `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so when the last handle
 closes — including because the shell died — the kernel terminates everything
 assigned to it. Dispose kills the children on purpose; that is the point.
+`Assign` returns false when the assignment is refused, which happens when the
+shell is itself inside a job that does not allow nesting (Windows 7, or a host
+that created its job without `JOB_OBJECT_LIMIT_BREAKAWAY_OK`); the child then
+runs unmanaged, so decide whether that is acceptable before ignoring the result.
 
 ## Build the sample
 
@@ -142,6 +146,14 @@ the scaling branch at all.
   manifest) before creating any window. Without it Windows virtualizes the app,
   `GetDpiForSystem()` answers 96, and the scaling code correctly does nothing —
   the sample printed exactly that on its first run.
+- **`DpiAwareness.Level` tells you what you got, even when the call returns false.**
+  Once awareness is set — by a manifest, by the host process, or by an earlier
+  call — Windows refuses to change it, so every setter fails. `EnablePerMonitor()`
+  then queries `GetThreadDpiAwarenessContext()` and reports the real level, and
+  returns true when that level is per-monitor. It does not trust
+  `SetProcessDPIAware()`: on Windows 11 that call returns TRUE for a process that
+  is already per-monitor aware and changes nothing (verified: TRUE with
+  `GetLastError() == ERROR_ACCESS_DENIED`).
 - **Windows only, and per-monitor v2 needs Windows 10 1607+.** On Windows 7/8.1
   the entry points are resolved with `GetProcAddress` and step down to system
   awareness instead of throwing `EntryPointNotFoundException`.

@@ -56,7 +56,14 @@ namespace WinformsDpi
                 if (dpi == 0)
                     dpi = Native.SystemDpi();
                 if (dpi == 0)
-                    dpi = (uint)CreateGraphics().DpiX;   // GDI's opinion, 96 on old systems
+                {
+                    // Last resort on a system without GetDpiForSystem (Windows 7).
+                    // The Graphics object owns an HDC and a GDI region; letting it
+                    // fall to the finalizer means a handle per call, and this
+                    // property is read from OnShown and again from WndProc.
+                    using (Graphics g = CreateGraphics())
+                        dpi = (uint)g.DpiX;
+                }
                 return dpi == 0 ? 1f : dpi / 96f;
             }
         }

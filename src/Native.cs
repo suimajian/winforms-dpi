@@ -129,9 +129,87 @@ namespace WinformsDpi
             return _setAwareness(value) == 0;
         }
 
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate IntPtr GetThreadDpiAwarenessContextSignature();
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate int GetAwarenessFromDpiAwarenessContextSignature(IntPtr context);
+
+        [UnmanagedFunctionPointer(CallingConvention.Winapi)]
+        private delegate bool AreDpiAwarenessContextsEqualSignature(IntPtr a, IntPtr b);
+
+        private static GetThreadDpiAwarenessContextSignature _getThreadContext;
+        private static GetAwarenessFromDpiAwarenessContextSignature _getAwareness;
+        private static AreDpiAwarenessContextsEqualSignature _contextsEqual;
+        private static bool _queryResolved;
+
+        private static void ResolveQuery()
+        {
+            if (_queryResolved)
+                return;
+            _queryResolved = true;
+            if (User32 == IntPtr.Zero)
+                return;
+            IntPtr thread = GetProcAddress(User32, "GetThreadDpiAwarenessContext");
+            IntPtr from = GetProcAddress(User32, "GetAwarenessFromDpiAwarenessContext");
+            IntPtr equal = GetProcAddress(User32, "AreDpiAwarenessContextsEqual");
+            if (thread != IntPtr.Zero)
+                _getThreadContext = (GetThreadDpiAwarenessContextSignature)
+                    Marshal.GetDelegateForFunctionPointer(thread, typeof(GetThreadDpiAwarenessContextSignature));
+            if (from != IntPtr.Zero)
+                _getAwareness = (GetAwarenessFromDpiAwarenessContextSignature)
+                    Marshal.GetDelegateForFunctionPointer(from, typeof(GetAwarenessFromDpiAwarenessContextSignature));
+            if (equal != IntPtr.Zero)
+                _contextsEqual = (AreDpiAwarenessContextsEqualSignature)
+                    Marshal.GetDelegateForFunctionPointer(equal, typeof(AreDpiAwarenessContextsEqualSignature));
+        }
+
+        /// <summary>
+        /// What this process's DPI awareness actually is, as a word matching the
+        /// values <see cref="DpiAwareness.Level"/> uses.
+        ///
+        /// Needed because the setters cannot be used as getters: once awareness is
+        /// set — by a manifest, by the host process, or by an earlier call — every
+        /// setter fails, and a caller that only checks the return value concludes
+        /// "DPI awareness is broken" when it is already exactly what it wanted.
+        /// Returns "unknown" when the API predates Windows 10 1607.
+        /// </summary>
+        internal static string CurrentAwareness()
+        {
+            ResolveQuery();
+            if (_getThreadContext == null || _getAwareness == null)
+                return "unknown";
+            IntPtr context = _getThreadContext();
+            switch (_getAwareness(context))
+            {
+                case 0: return "unaware";
+                case 1: return "system";
+                case 2:
+                    // The enum does not separate v1 from v2; the context value does.
+                    if (_contextsEqual != null && _contextsEqual(context, new IntPtr(-4)))
+                        return "per-monitor-v2";
+                    return "per-monitor";
+                default: return "unknown";
+            }
+        }
+
+        /// <summary>
+        /// True when the process is per-monitor aware (v1 or v2), by asking Windows.
+        ///
+        /// Unlike <see cref="CurrentAwareness"/> this needs no string comparison and
+        /// is safe to call before any setter.
+        /// </summary>
+        internal static bool IsPerMonitor()
+        {
+            ResolveQuery();
+            if (_getThreadContext == null || _getAwareness == null)
+                return false;
+            return _getAwareness(_getThreadContext()) == 2;
+        }
+
         // ---- job objects -------------------------------------------------
 
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr CreateJobObject(IntPtr attributes, string name);
 
         [DllImport("kernel32.dll")]

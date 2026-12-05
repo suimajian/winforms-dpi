@@ -44,13 +44,22 @@ namespace WinformsDpi
                 Level = "per-monitor";
                 return true;
             }
-            if (Native.SetProcessDPIAware())
+            // SetProcessDPIAware() is not a reliable signal: it returns TRUE even when
+            // the process is already per-monitor aware and nothing changed (observed
+            // on Windows 11: TRUE with GetLastError()==ERROR_ACCESS_DENIED). Trusting
+            // it here would report "system" for a process that is in fact already
+            // per-monitor, which is the one thing a caller must not be told.
+            if (Native.SetProcessDPIAware() && !Native.IsPerMonitor())
             {
                 Level = "system";
                 return false;
             }
-            Level = "unchanged (already set, or unsupported)";
-            return false;
+            // Every setter was refused, so the awareness was decided before this call:
+            // a manifest, the host process, or an earlier call. Report what the process
+            // actually is instead of "unchanged" — that value is what the caller needs
+            // to decide whether WM_DPICHANGED will arrive.
+            Level = Native.CurrentAwareness();
+            return IsPerMonitor(Level);
         }
 
         /// <summary>System-aware only: one DPI for the whole session, no WM_DPICHANGED.</summary>
@@ -61,13 +70,18 @@ namespace WinformsDpi
                 Level = "system";
                 return true;
             }
-            if (Native.SetProcessDPIAware())
+            if (Native.SetProcessDPIAware() && !Native.IsPerMonitor())
             {
                 Level = "system (legacy api)";
                 return true;
             }
-            Level = "unchanged (already set, or unsupported)";
-            return false;
+            Level = Native.CurrentAwareness();
+            return Level.StartsWith("system", StringComparison.Ordinal);
+        }
+
+        private static bool IsPerMonitor(string level)
+        {
+            return level.StartsWith("per-monitor", StringComparison.Ordinal);
         }
     }
 }
