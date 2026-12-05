@@ -56,6 +56,12 @@ namespace WinformsDpi
         /// <summary>
         /// Put a freshly started child into the job. Assign before the child has a
         /// chance to spawn its own children, or those grandchildren stay outside.
+        ///
+        /// Returns false and leaves the child running when assignment fails. The
+        /// usual cause is that this process is itself inside a job that does not
+        /// allow nested jobs (Windows 7, or any host that created its job without
+        /// JOB_OBJECT_LIMIT_BREAKAWAY_OK); there is nothing to fix here, and the
+        /// caller decides whether a child that may outlive the shell is acceptable.
         /// </summary>
         public bool Assign(Process process)
         {
@@ -66,9 +72,13 @@ namespace WinformsDpi
 
         public void Dispose()
         {
-            if (_handle == IntPtr.Zero) return;
-            Native.CloseHandle(_handle);
+            // Closing the last handle is what terminates the children, so this is
+            // deliberately not a "quiet" dispose. Guard against a second call: a
+            // CloseHandle on a recycled value would close somebody else's handle.
+            IntPtr handle = _handle;
+            if (handle == IntPtr.Zero) return;
             _handle = IntPtr.Zero;
+            Native.CloseHandle(handle);
         }
     }
 }
