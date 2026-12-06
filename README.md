@@ -19,13 +19,13 @@ you copy into your project (or link from a clone) — a NuGet package would have
 pick a target framework and a strong name for you, and neither is needed to call
 `GetProcAddress`.
 
-Fastest route, about a minute: [download the source zip from the v0.1.0
-release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.0/winforms-dpi-0.1.0-src.zip),
+Fastest route, about a minute: [download the source zip from the v0.1.1
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.1/winforms-dpi-0.1.1-src.zip),
 unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
 so there is no SDK, NuGet restore or MSBuild step involved:
 
 ```powershell
-Expand-Archive winforms-dpi-0.1.0-src.zip -DestinationPath .
+Expand-Archive winforms-dpi-0.1.1-src.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
 ```
 
