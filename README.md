@@ -21,12 +21,12 @@ pick a target framework and a strong name for you, and neither is needed to call
 `GetProcAddress`.
 
 Fastest route, about a minute: [download the source zip from the v0.1.2
-release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.2/winforms-dpi-0.1.2-src.zip),
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.2/winforms-dpi-0.1.2.zip),
 unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
 so there is no SDK, NuGet restore or MSBuild step involved:
 
 ```powershell
-Expand-Archive winforms-dpi-0.1.2-src.zip -DestinationPath .
+Expand-Archive winforms-dpi-0.1.2.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
 ```
 
