@@ -20,13 +20,13 @@ you copy into your project (or link from a clone) — a NuGet package would have
 pick a target framework and a strong name for you, and neither is needed to call
 `GetProcAddress`.
 
-Fastest route, about a minute: [download the source zip from the v0.1.2
-release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.2/winforms-dpi-0.1.2.zip),
+Fastest route, about a minute: [download the source zip from the v0.1.3
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.3/winforms-dpi-0.1.3.zip),
 unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
 so there is no SDK, NuGet restore or MSBuild step involved:
 
 ```powershell
-Expand-Archive winforms-dpi-0.1.2.zip -DestinationPath .
+Expand-Archive winforms-dpi-0.1.3.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
 ```
 
@@ -76,8 +76,12 @@ sample calls it for that reason.
 
 `DpiScaledForm` scales once in `OnShown` and again on every `WM_DPICHANGED`, so
 dragging the window to a monitor with a different scale keeps the layout sharp
-instead of letting Windows bitmap-stretch it. The message only arrives if the
-process is per-monitor aware, which needs one call before any window exists:
+instead of letting Windows bitmap-stretch it. It tracks the factor it has already
+applied, so neither path can apply the same factor twice, and `OnScaled` only
+fires when a scale actually happened — a spurious `WM_DPICHANGED` for an unchanged
+DPI would otherwise make the usual `Width * factor` fix-up compound the factor on
+every message. The message only arrives if the process is per-monitor aware, which
+needs one call before any window exists:
 
 ```csharp
 [STAThread]
@@ -137,8 +141,11 @@ a resolver that published its "done" flag before its delegates left a second
 thread calling a null delegate — `SystemDpi()` answered `0`, `DpiFactor` fell back
 to `1.0`, and the form simply did not scale. 64 threads racing the first call hit
 it 303 times in 12800 before the fix. The same shape appeared in all three
-resolvers (303 / 177 / 313 of 12800); they now share a double-checked lock and the
-test races each one.
+resolvers (303 / 177 / 313 of 12800); they now share a double-checked lock with a
+`volatile` flag, and the test races each one. The `volatile` is load-bearing on
+its own: without it the ECMA CLI memory model allows a thread to observe the flag
+as set while the delegates it guards are still null, which is the same null
+delegate again — x86/x64 store buffers happen to hide it, ARM64 does not.
 
 On a 175% display the sample reports `DPI 168 - factor 1.75` and scales its
 client area to 735×350 instead of 420×200:
@@ -155,9 +162,9 @@ the scaling branch at all.
 - **One scale, applied at startup, plus `WM_DPICHANGED`.** There is no continuous
   per-control re-layout while dragging a window between monitors, and no
   `TableLayoutPanel` re-arranging — that is WinForms' job once the form is the
-  right size. If `WM_DPICHANGED` arrives before `OnShown` (a window created on the
-  second monitor), the handler marks the form as scaled so `FitToDpi` does not
-  apply the absolute factor a second time.
+  right size. Both paths share one "factor already applied" value, so a
+  `WM_DPICHANGED` that arrives before `OnShown` (a window created on the second
+  monitor) cannot make `OnShown` apply the absolute factor a second time.
 - **DPI awareness is your call.** Call `DpiAwareness.EnablePerMonitor()` (or ship a
   manifest) before creating any window. Without it Windows virtualizes the app,
   `GetDpiForSystem()` answers 96, and the scaling code correctly does nothing —
@@ -179,6 +186,10 @@ the scaling branch at all.
   factor.
 - **`KillOnCloseJob` kills the process tree you assign.** A child that re-parents
   itself or starts a service escapes the job by design; this is not a sandbox.
+  Assignment is best-effort by construction: `Assign` has to run after
+  `Process.Start`, so anything the child spawns in the gap between those two lines
+  is outside the job. For a child that spawns immediately, create it suspended
+  (`CREATE_SUSPENDED`), assign it, then `ResumeThread`.
 
 ## Licence
 

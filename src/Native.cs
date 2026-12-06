@@ -6,13 +6,12 @@ namespace WinformsDpi
     /// <summary>Win32 entry points the samples need, kept in one place.</summary>
     internal static class Native
     {
-        [DllImport("user32.dll")]
-        internal static extern uint GetDpiForSystem();
+        // No direct DllImport for GetDpiForSystem/GetDpiForWindow on purpose: they
+        // only exist on Windows 10 1607+, and a typed DllImport throws
+        // EntryPointNotFoundException at the call site on Windows 7/8.1. Everything
+        // below goes through the runtime resolver instead.
 
-        [DllImport("user32.dll")]
-        internal static extern uint GetDpiForWindow(IntPtr hwnd);
-
-        [DllImport("user32.dll")]
+        [DllImport("user32.dll", SetLastError = true)]
         internal static extern bool SetProcessDPIAware();
 
         // ---- DPI, resolved at runtime -------------------------------------
@@ -35,7 +34,7 @@ namespace WinformsDpi
         private static readonly IntPtr User32 = LoadLibrary("user32.dll");
         private static GetDpiForWindowSignature _getDpiForWindow;
         private static GetDpiForSystemSignature _getDpiForSystem;
-        private static bool _dpiResolved;
+        private static volatile bool _dpiResolved;
         private static readonly object _dpiLock = new object();
 
         private static void ResolveDpi()
@@ -49,9 +48,13 @@ namespace WinformsDpi
             // the form silently did not scale. Measured with 64 threads racing the
             // first call: 610 of 25600 calls returned 0.
             //
-            // A lock rather than a volatile flag because the two delegate fields
-            // must be published together with the flag; [Volatile] would order the
-            // flag against one write but not against both.
+            // The flag is volatile so the unlocked fast-path read is ordered against
+            // the delegate writes above it. Without that, the ECMA CLI memory model
+            // permits a thread to see _dpiResolved == true while the delegates are
+            // still null — the same bug, reintroduced. x86/x64 store buffers happen
+            // to be FIFO so it does not reproduce there; ARM64 Windows is the case
+            // that matters. The lock is still needed: two threads must not both build
+            // delegates, and the publication has to be atomic for all three fields.
             if (_dpiResolved)
                 return;
             lock (_dpiLock)
@@ -110,7 +113,7 @@ namespace WinformsDpi
         private static IntPtr _shcore;
         private static SetProcessDpiAwarenessContextSignature _setAwarenessContext;
         private static SetProcessDpiAwarenessSignature _setAwareness;
-        private static bool _awarenessResolved;
+        private static volatile bool _awarenessResolved;
         private static readonly object _awarenessLock = new object();
 
         private static void ResolveAwareness()
@@ -133,7 +136,10 @@ namespace WinformsDpi
                         _setAwarenessContext = (SetProcessDpiAwarenessContextSignature)
                             Marshal.GetDelegateForFunctionPointer(proc, typeof(SetProcessDpiAwarenessContextSignature));
                 }
-                _shcore = LoadLibrary("shcore.dll");
+                // LoadLibrary bumps the module's reference count; re-resolving (the
+                // race test does it 200 times) would leak one reference per call.
+                if (_shcore == IntPtr.Zero)
+                    _shcore = LoadLibrary("shcore.dll");
                 if (_shcore != IntPtr.Zero)
                 {
                     IntPtr proc = GetProcAddress(_shcore, "SetProcessDpiAwareness");
@@ -175,7 +181,7 @@ namespace WinformsDpi
         private static GetThreadDpiAwarenessContextSignature _getThreadContext;
         private static GetAwarenessFromDpiAwarenessContextSignature _getAwareness;
         private static AreDpiAwarenessContextsEqualSignature _contextsEqual;
-        private static bool _queryResolved;
+        private static volatile bool _queryResolved;
         private static readonly object _queryLock = new object();
 
         private static void ResolveQuery()
@@ -255,7 +261,7 @@ namespace WinformsDpi
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         internal static extern IntPtr CreateJobObject(IntPtr attributes, string name);
 
-        [DllImport("kernel32.dll")]
+        [DllImport("kernel32.dll", SetLastError = true)]
         internal static extern bool SetInformationJobObject(IntPtr job, int infoClass,
             IntPtr info, uint length);
 

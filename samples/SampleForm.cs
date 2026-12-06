@@ -75,6 +75,13 @@ namespace WinformsDpi
         {
             try
             {
+                // One Process object per spawn; the previous one's handle would
+                // otherwise only be released at finalization.
+                if (_child != null)
+                {
+                    _child.Dispose();
+                    _child = null;
+                }
                 var psi = new ProcessStartInfo("node", "-e \"setInterval(function(){},1000)\"")
                 {
                     UseShellExecute = false,
@@ -82,8 +89,7 @@ namespace WinformsDpi
                 };
                 _child = Process.Start(psi);
                 if (_child != null && _job != null && !_job.Assign(_child))
-                    MessageBox.Show("AssignProcessToJobObject failed: " + _child.Id);
-            }
+                    MessageBox.Show("AssignProcessToJobObject failed: " + _child.Id);            }
             catch (Exception ex)
             {
                 MessageBox.Show("start failed: " + ex.Message);

@@ -7,8 +7,13 @@ param(
     [switch]$Test
 )
 $ErrorActionPreference = 'Stop'
+# 64-bit first, then 32-bit: Framework64 does not exist on 32-bit Windows, and this
+# script used to throw there even though the Framework compiler was right next door.
 $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-if (-not (Test-Path $csc)) { throw "csc.exe not found at $csc" }
+if (-not (Test-Path $csc)) {
+    $csc = Join-Path $env:WINDIR 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
+}
+if (-not (Test-Path $csc)) { throw "csc.exe not found (looked in Framework64 and Framework)" }
 
 $out = Join-Path $PSScriptRoot 'build\SampleForm.exe'
 New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null

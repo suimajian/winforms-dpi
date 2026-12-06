@@ -23,16 +23,36 @@ namespace WinformsDpi
         private const int PerMonitorAware = 2;
         private const int SystemAware = 1;
 
-        /// <summary>What <see cref="EnablePerMonitor"/> managed to obtain.</summary>
-        public static string Level { get; private set; }
+        // A backing field rather than an auto-property: `volatile` cannot be applied
+        // to a property, and without it a reader on another thread can keep seeing
+        // "not requested" long after the ladder published the real level.
+        private static volatile string _level = "not requested";
 
-        static DpiAwareness()
+        /// <summary>What <see cref="EnablePerMonitor"/> managed to obtain.</summary>
+        public static string Level
         {
-            Level = "not requested";
+            get { return _level; }
+            private set { _level = value; }
         }
 
         /// <summary>Returns true when a per-monitor level was accepted.</summary>
+        /// <remarks>
+        /// The ladder is serialized: two concurrent calls would otherwise each run the
+        /// setters and the loser could publish its Level last, describing an awareness
+        /// the process does not have. Level is volatile so a reader on another thread
+        /// sees the published value rather than the initializer.
+        /// </remarks>
         public static bool EnablePerMonitor()
+        {
+            lock (Ladder)
+            {
+                return EnablePerMonitorLocked();
+            }
+        }
+
+        private static readonly object Ladder = new object();
+
+        private static bool EnablePerMonitorLocked()
         {
             if (Native.SetProcessDpiAwarenessContext(PerMonitorAwareV2))
             {
@@ -64,6 +84,14 @@ namespace WinformsDpi
 
         /// <summary>System-aware only: one DPI for the whole session, no WM_DPICHANGED.</summary>
         public static bool EnableSystemAware()
+        {
+            lock (Ladder)
+            {
+                return EnableSystemAwareLocked();
+            }
+        }
+
+        private static bool EnableSystemAwareLocked()
         {
             if (Native.SetProcessDpiAwareness(SystemAware))
             {

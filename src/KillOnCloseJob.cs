@@ -1,6 +1,7 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Threading;
 
 namespace WinformsDpi
 {
@@ -40,7 +41,25 @@ namespace WinformsDpi
             {
                 Marshal.StructureToPtr(info, buffer, false);
                 if (!Native.SetInformationJobObject(_handle, Native.JobObjectExtendedLimitInformation, buffer, (uint)size))
-                    throw new InvalidOperationException("SetInformationJobObject failed: " + Marshal.GetLastWin32Error());
+                {
+                    // Close before throwing: the job object has no owner now, and a
+                    // leaked handle keeps KILL_ON_JOB_CLOSE from ever firing.
+                    int err = Marshal.GetLastWin32Error();
+                    Native.CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
+                    throw new InvalidOperationException("SetInformationJobObject failed: " + err);
+                }
+            }
+            catch (Exception)
+            {
+                // The AllocHGlobal pair below must still run, and any other failure
+                // here (StructureToPtr) leaves the same orphaned handle behind.
+                if (_handle != IntPtr.Zero)
+                {
+                    Native.CloseHandle(_handle);
+                    _handle = IntPtr.Zero;
+                }
+                throw;
             }
             finally
             {
@@ -56,6 +75,12 @@ namespace WinformsDpi
         /// <summary>
         /// Put a freshly started child into the job. Assign before the child has a
         /// chance to spawn its own children, or those grandchildren stay outside.
+        ///
+        /// This is best-effort, not a guarantee: <see cref="Process.Start()"/> only
+        /// returns once the child is already running, so a child that spawns a helper
+        /// in its first milliseconds can beat this call. To make it airtight, create
+        /// the child suspended (CreateProcess + CREATE_SUSPENDED), assign, then
+        /// ResumeThread — or use PROC_THREAD_ATTRIBUTE_JOB_LIST on Win10 1607+.
         ///
         /// Returns false and leaves the child running when assignment fails. The
         /// usual cause is that this process is itself inside a job that does not
@@ -75,9 +100,10 @@ namespace WinformsDpi
             // Closing the last handle is what terminates the children, so this is
             // deliberately not a "quiet" dispose. Guard against a second call: a
             // CloseHandle on a recycled value would close somebody else's handle.
-            IntPtr handle = _handle;
+            // Exchange, not read-then-write: two threads can both read the same
+            // non-zero value and both close it.
+            IntPtr handle = Interlocked.Exchange(ref _handle, IntPtr.Zero);
             if (handle == IntPtr.Zero) return;
-            _handle = IntPtr.Zero;
             Native.CloseHandle(handle);
         }
     }

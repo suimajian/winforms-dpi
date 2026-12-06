@@ -28,7 +28,6 @@ namespace WinformsDpi
             internal int Left, Top, Right, Bottom;
         }
 
-        private bool _scaled;
         private float _appliedFactor = 1f;
 
         /// <summary>
@@ -88,17 +87,18 @@ namespace WinformsDpi
                 return;
 
             float factor = DpiFactor;
+            bool scaled = false;
             if (factor > 0f && Math.Abs(factor - _appliedFactor) > 0.001f)
             {
                 float ratio = factor / _appliedFactor;
                 Scale(new SizeF(ratio, ratio));
                 _appliedFactor = factor;
+                scaled = true;
             }
 
-            // WM_DPICHANGED can arrive before OnShown (a window created on the second
-            // monitor). Without this, FitToDpi would then scale the already-scaled
-            // layout again, this time by the absolute factor.
-            _scaled = true;
+            // No separate "have I scaled" flag any more: WM_DPICHANGED records the
+            // factor in _appliedFactor, and FitToDpi keys off that same value, so a
+            // pre-OnShown message cannot make OnShown scale the layout a second time.
 
             try
             {
@@ -114,7 +114,13 @@ namespace WinformsDpi
                 // A malformed lParam is not worth crashing over.
             }
 
-            OnScaled(factor);
+            // Only report a scale that actually happened. WM_DPICHANGED for an
+            // unchanged DPI is routine (duplicate/spurious messages while dragging
+            // across monitors), and a callback that fires anyway makes the usual
+            // relative fix-up (`Width * factor`) compound the factor on every
+            // message even though nothing was scaled.
+            if (scaled)
+                OnScaled(factor);
         }
 
         /// <summary>
@@ -127,20 +133,22 @@ namespace WinformsDpi
         /// </summary>
         protected void FitToDpi()
         {
-            if (_scaled || !IsHandleCreated)
+            if (!IsHandleCreated)
                 return;
 
+            // Gate on the factor, not on a "have I ever scaled" flag: the flag is set
+            // by WM_DPICHANGED too, so keying off it made a documented second call
+            // (after the user changes the display scale) silently do nothing.
             float factor = DpiFactor;
-            if (factor <= 1.001f)
+            if (factor <= 1.001f || Math.Abs(factor - _appliedFactor) <= 0.001f)
                 return;
 
-            _scaled = true;
-            Scale(new SizeF(factor, factor));
+            Scale(new SizeF(factor / _appliedFactor, factor / _appliedFactor));
             _appliedFactor = factor;
             OnScaled(factor);
         }
 
-        /// <summary>Called once after <see cref="Form.Scale(SizeF)"/>; override to scale columns.</summary>
+        /// <summary>Called after a scale was actually applied; override to scale columns.</summary>
         protected virtual void OnScaled(float factor)
         {
         }
