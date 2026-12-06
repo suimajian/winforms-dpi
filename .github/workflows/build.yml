@@ -13,9 +13,9 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Compile sample
+      - name: Compile sample and run the tests
         shell: pwsh
-        run: ./build.ps1
+        run: ./build.ps1 -Test
       - name: Smoke check the binary
         shell: pwsh
         run: |

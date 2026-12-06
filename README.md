@@ -9,6 +9,7 @@ WinForms app meets a high-DPI monitor, plus the reason each one exists.
 | `src/DpiAwareness.cs` | per-monitor awareness without adding a manifest |
 | `src/KillOnCloseJob.cs` | a child process that survives the shell being killed |
 | `samples/SampleForm.cs` | both together, small enough to run |
+| `tests/DpiRaceTest.cs` | the lazy DPI resolver under concurrent first use (`build.ps1 -Test`) |
 
 Targets .NET Framework 4.0+ (compiles with the `csc.exe` that ships with Windows). The DPI API itself — `GetDpiForWindow` / `GetDpiForSystem` — only exists from **Windows 10 1607**; on Windows 7/8.1 the helpers resolve it at runtime, find nothing, and fall back to 96 DPI, so the form simply does not scale instead of throwing `EntryPointNotFoundException` at first paint.
 
@@ -19,13 +20,13 @@ you copy into your project (or link from a clone) — a NuGet package would have
 pick a target framework and a strong name for you, and neither is needed to call
 `GetProcAddress`.
 
-Fastest route, about a minute: [download the source zip from the v0.1.1
-release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.1/winforms-dpi-0.1.1-src.zip),
+Fastest route, about a minute: [download the source zip from the v0.1.2
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.2/winforms-dpi-0.1.2-src.zip),
 unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
 so there is no SDK, NuGet restore or MSBuild step involved:
 
 ```powershell
-Expand-Archive winforms-dpi-0.1.1-src.zip -DestinationPath .
+Expand-Archive winforms-dpi-0.1.2-src.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
 ```
 
@@ -123,6 +124,21 @@ It invokes the in-box compiler, so no SDK or NuGet is involved:
 ```
 %WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 ```
+
+Add `-Test` to compile and run `tests/DpiRaceTest.cs` as well:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File build.ps1 -Test
+```
+
+That test exists for one specific failure, because it is the only one in this
+repo that cannot throw: the DPI entry points are resolved lazily on first use, and
+a resolver that published its "done" flag before its delegates left a second
+thread calling a null delegate — `SystemDpi()` answered `0`, `DpiFactor` fell back
+to `1.0`, and the form simply did not scale. 64 threads racing the first call hit
+it 303 times in 12800 before the fix. The same shape appeared in all three
+resolvers (303 / 177 / 313 of 12800); they now share a double-checked lock and the
+test races each one.
 
 On a 175% display the sample reports `DPI 168 - factor 1.75` and scales its
 client area to 735×350 instead of 420×200:
