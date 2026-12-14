@@ -18,7 +18,7 @@ if (-not (Test-Path $csc)) { throw "csc.exe not found (looked in Framework64 and
 $out = Join-Path $PSScriptRoot 'build\SampleForm.exe'
 New-Item -ItemType Directory -Force -Path (Split-Path $out) | Out-Null
 
-& $csc /nologo /target:winexe /out:$out `
+& $csc /nologo /warnaserror /platform:anycpu /optimize+ /target:winexe /out:$out `
     /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
     (Join-Path $PSScriptRoot 'src\Native.cs') `
     (Join-Path $PSScriptRoot 'src\DpiScaledForm.cs') `
@@ -35,10 +35,12 @@ if ($Test) {
     # form falls back to factor 1.0, and nothing is logged. It needs a real
     # multi-threaded run to show up, so it gets a console program of its own.
     $testOut = Join-Path $PSScriptRoot 'build\DpiRaceTest.exe'
-    & $csc /nologo /target:exe /out:$testOut `
-        /r:System.dll `
+    & $csc /nologo /warnaserror /platform:anycpu /target:exe /out:$testOut `
+        /r:System.dll /r:System.Core.dll /r:System.Windows.Forms.dll /r:System.Drawing.dll `
         (Join-Path $PSScriptRoot 'tests\DpiRaceTest.cs') `
         (Join-Path $PSScriptRoot 'src\Native.cs') `
+        (Join-Path $PSScriptRoot 'src\DpiScaledForm.cs') `
+        (Join-Path $PSScriptRoot 'src\KillOnCloseJob.cs') `
         (Join-Path $PSScriptRoot 'src\DpiAwareness.cs')
 
     if ($LASTEXITCODE -ne 0) { throw "csc failed to build the race test (exit $LASTEXITCODE)" }

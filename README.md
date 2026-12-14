@@ -9,7 +9,7 @@ WinForms app meets a high-DPI monitor, plus the reason each one exists.
 | `src/DpiAwareness.cs` | per-monitor awareness without adding a manifest |
 | `src/KillOnCloseJob.cs` | a child process that survives the shell being killed |
 | `samples/SampleForm.cs` | both together, small enough to run |
-| `tests/DpiRaceTest.cs` | the lazy DPI resolver under concurrent first use (`build.ps1 -Test`) |
+| `tests/DpiRaceTest.cs` | the lazy DPI resolver under concurrent first use, plus job/scale behaviour (`build.ps1 -Test`) |
 
 Targets .NET Framework 4.0+ (compiles with the `csc.exe` that ships with Windows). The DPI API itself — `GetDpiForWindow` / `GetDpiForSystem` — only exists from **Windows 10 1607**; on Windows 7/8.1 the helpers resolve it at runtime, find nothing, and fall back to 96 DPI, so the form simply does not scale instead of throwing `EntryPointNotFoundException` at first paint.
 
@@ -20,13 +20,13 @@ you copy into your project (or link from a clone) — a NuGet package would have
 pick a target framework and a strong name for you, and neither is needed to call
 `GetProcAddress`.
 
-Fastest route, about a minute: [download the source zip from the v0.1.3
-release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.3/winforms-dpi-0.1.3.zip),
+Fastest route, about a minute: [download the source zip from the v0.1.4
+release](https://github.com/suimajian/winforms-dpi/releases/download/v0.1.4/winforms-dpi-0.1.4.zip),
 unzip it, and run `build.ps1` — that compiles the sample with the in-box `csc`,
 so there is no SDK, NuGet restore or MSBuild step involved:
 
 ```powershell
-Expand-Archive winforms-dpi-0.1.3.zip -DestinationPath .
+Expand-Archive winforms-dpi-0.1.4.zip -DestinationPath .
 powershell -ExecutionPolicy Bypass -File .\winforms-dpi\build.ps1
 ```
 
@@ -60,17 +60,22 @@ after the handle exists, and scales once:
 ```csharp
 public class MainForm : DpiScaledForm
 {
+    // The unscaled (100%) width. OnScaled fires again on every DPI change with
+    // the absolute factor, so always derive from the base value: multiplying
+    // the current width would compound the factor on each monitor move.
+    private const int NameColumnBaseWidth = 180;
+
     protected override void OnScaled(float factor)
     {
         // pixel arithmetic WinForms cannot scale for you
-        _grid.Columns["name"].Width = (int)(_grid.Columns["name"].Width * factor);
+        _grid.Columns["name"].Width = (int)Math.Round(NameColumnBaseWidth * factor);
     }
 }
 ```
 
-Declare DPI awareness first (`SetProcessDPIAware()`, or a manifest) — otherwise
-Windows keeps reporting 96 to the process and no scaling code can help. The
-sample calls it for that reason.
+Declare DPI awareness first (`DpiAwareness.EnablePerMonitor()`, or a manifest) —
+otherwise Windows keeps reporting 96 to the process and no scaling code can
+help. The sample calls `EnablePerMonitor()` for that reason.
 
 ### Per-monitor, if you ask for it
 
@@ -116,6 +121,8 @@ assigned to it. Dispose kills the children on purpose; that is the point.
 shell is itself inside a job that does not allow nesting (Windows 7, or a host
 that created its job without `JOB_OBJECT_LIMIT_BREAKAWAY_OK`); the child then
 runs unmanaged, so decide whether that is acceptable before ignoring the result.
+`Assign(child, out error)` and `LastError` give the Win32 reason, and a child
+that already exited returns false instead of throwing.
 
 ## Build the sample
 
@@ -141,7 +148,7 @@ a resolver that published its "done" flag before its delegates left a second
 thread calling a null delegate — `SystemDpi()` answered `0`, `DpiFactor` fell back
 to `1.0`, and the form simply did not scale. 64 threads racing the first call hit
 it 303 times in 12800 before the fix. The same shape appeared in all three
-resolvers (303 / 177 / 313 of 12800); they now share a double-checked lock with a
+resolvers (303 / 177 / 313 of 12800); each now uses a double-checked lock with a
 `volatile` flag, and the test races each one. The `volatile` is load-bearing on
 its own: without it the ECMA CLI memory model allows a thread to observe the flag
 as set while the delegates it guards are still null, which is the same null
@@ -177,15 +184,18 @@ the scaling branch at all.
   `SetProcessDPIAware()`: on Windows 11 that call returns TRUE for a process that
   is already per-monitor aware and changes nothing (verified: TRUE with
   `GetLastError() == ERROR_ACCESS_DENIED`).
-- **Windows only, and per-monitor v2 needs Windows 10 1607+.** On Windows 7/8.1
+- **Windows only, and per-monitor v2 needs Windows 10 1703+** (`GetDpiForWindow`
+  itself arrived in 1607). On Windows 7/8.1
   the entry points are resolved with `GetProcAddress` and step down to system
   awareness instead of throwing `EntryPointNotFoundException`.
 - **Column widths are not automatic.** Override `OnScaled(float factor)` and set
   list/ListView widths from the base size (`Math.Round(base * factor)`), not by
   multiplying the current width — otherwise moving between monitors compounds the
   factor.
-- **`KillOnCloseJob` kills the process tree you assign.** A child that re-parents
-  itself or starts a service escapes the job by design; this is not a sandbox.
+- **`KillOnCloseJob` kills the process tree you assign.** Re-parenting does not
+  escape a job; only a process created with `CREATE_BREAKAWAY_FROM_JOB` (when the
+  job allows breakaway, which this one does not request) or started outside the
+  job — for example by a Windows service — stays outside. This is not a sandbox.
   Assignment is best-effort by construction: `Assign` has to run after
   `Process.Start`, so anything the child spawns in the gap between those two lines
   is outside the job. For a child that spawns immediately, create it suspended

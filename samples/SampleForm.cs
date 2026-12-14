@@ -67,33 +67,78 @@ namespace WinformsDpi
             RefreshDpiLabel();
 
             // Created once and kept for the lifetime of the window: disposing it here
-            // would kill any child that is already assigned.
-            _job = new KillOnCloseJob();
+            // would kill any child that is already assigned. The null check keeps a
+            // second OnShown from overwriting (and leaking) the first job.
+            if (_job == null)
+                _job = new KillOnCloseJob();
         }
 
         private void StartChild()
         {
             try
             {
-                // One Process object per spawn; the previous one's handle would
-                // otherwise only be released at finalization.
-                if (_child != null)
-                {
-                    _child.Dispose();
-                    _child = null;
-                }
+                if (_job == null)
+                    _job = new KillOnCloseJob();
+
+                // Kill the previous child, not just its Process object: disposing
+                // the object only releases our handle and leaves the old node
+                // running inside the job, so repeated clicks pile up children.
+                KillChild();
+
                 var psi = new ProcessStartInfo("node", "-e \"setInterval(function(){},1000)\"")
                 {
                     UseShellExecute = false,
                     CreateNoWindow = true,
                 };
                 _child = Process.Start(psi);
-                if (_child != null && _job != null && !_job.Assign(_child))
-                    MessageBox.Show("AssignProcessToJobObject failed: " + _child.Id);            }
+                int error;
+                if (_child != null && !_job.Assign(_child, out error))
+                {
+                    // An unassigned child would outlive the window, which is the
+                    // one thing this sample exists to prevent: kill it rather
+                    // than leave it running unmanaged.
+                    MessageBox.Show("AssignProcessToJobObject failed (Win32 " + error
+                        + "); killing the unmanaged child");
+                    KillChild();
+                }
+            }
             catch (Exception ex)
             {
                 MessageBox.Show("start failed: " + ex.Message);
             }
+        }
+
+        private void KillChild()
+        {
+            if (_child == null)
+                return;
+            try
+            {
+                if (!_child.HasExited)
+                    _child.Kill();
+            }
+            catch (InvalidOperationException)
+            {
+                // Exited between the check and the kill; nothing left to do.
+            }
+            catch (System.ComponentModel.Win32Exception)
+            {
+            }
+            _child.Dispose();
+            _child = null;
+        }
+
+        protected override void OnFormClosed(FormClosedEventArgs e)
+        {
+            // Disposing the job is what terminates any assigned child; do it
+            // explicitly instead of relying on process exit.
+            KillChild();
+            if (_job != null)
+            {
+                _job.Dispose();
+                _job = null;
+            }
+            base.OnFormClosed(e);
         }
 
         [STAThread]

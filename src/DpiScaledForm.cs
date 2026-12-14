@@ -49,17 +49,24 @@ namespace WinformsDpi
         {
             get
             {
+                // No side effects: a getter must not create the window handle
+                // (CreateGraphics does, when there is none yet) or throw on a
+                // disposed form. Before the handle exists, and after disposal,
+                // the system value / last applied factor is the honest answer.
+                if (IsDisposed)
+                    return _appliedFactor;
                 uint dpi = 0;
                 if (IsHandleCreated)
                     dpi = Native.WindowDpi(Handle);
                 if (dpi == 0)
                     dpi = Native.SystemDpi();
-                if (dpi == 0)
+                if (dpi == 0 && IsHandleCreated)
                 {
-                    // Last resort on a system without GetDpiForSystem (Windows 7).
-                    // The Graphics object owns an HDC and a GDI region; letting it
-                    // fall to the finalizer means a handle per call, and this
-                    // property is read from OnShown and again from WndProc.
+                    // Last resort on a system without GetDpiForSystem (Windows 7),
+                    // and only once the handle exists, so CreateGraphics cannot
+                    // force-create it. The Graphics object owns an HDC and a GDI
+                    // region; letting it fall to the finalizer means a handle per
+                    // call, and this property is read from OnShown and WndProc.
                     using (Graphics g = CreateGraphics())
                         dpi = (uint)g.DpiX;
                 }
@@ -86,15 +93,19 @@ namespace WinformsDpi
             if (m.Msg != WM_DPICHANGED || m.LParam == IntPtr.Zero)
                 return;
 
-            float factor = DpiFactor;
-            bool scaled = false;
-            if (factor > 0f && Math.Abs(factor - _appliedFactor) > 0.001f)
-            {
-                float ratio = factor / _appliedFactor;
-                Scale(new SizeF(ratio, ratio));
-                _appliedFactor = factor;
-                scaled = true;
-            }
+            // wParam carries the new DPI in its low word and is the value
+            // Windows itself computed for this message; prefer it over asking
+            // again, which can still answer with the old monitor's DPI while
+            // the window is mid-drag. Fall back to querying when it is absent.
+            float factor = FactorFromWParam(m.WParam);
+            if (factor <= 0f)
+                factor = DpiFactor;
+            // ApplyFactor fires OnScaled itself, and only when a scale actually
+            // happened: WM_DPICHANGED for an unchanged DPI is routine
+            // (duplicate/spurious messages while dragging across monitors), and
+            // a callback that fires anyway makes the usual relative fix-up
+            // (`Width * factor`) compound the factor on every message.
+            ApplyFactor(factor);
 
             // No separate "have I scaled" flag any more: WM_DPICHANGED records the
             // factor in _appliedFactor, and FitToDpi keys off that same value, so a
@@ -113,14 +124,6 @@ namespace WinformsDpi
             {
                 // A malformed lParam is not worth crashing over.
             }
-
-            // Only report a scale that actually happened. WM_DPICHANGED for an
-            // unchanged DPI is routine (duplicate/spurious messages while dragging
-            // across monitors), and a callback that fires anyway makes the usual
-            // relative fix-up (`Width * factor`) compound the factor on every
-            // message even though nothing was scaled.
-            if (scaled)
-                OnScaled(factor);
         }
 
         /// <summary>
@@ -128,8 +131,11 @@ namespace WinformsDpi
         /// whatever pixel arithmetic WinForms cannot scale (column widths, splitter
         /// distances, MinimumSize).
         ///
-        /// Call this again after the user changes the display scale; idempotence is
-        /// the subclass's job, because only it knows what it already adjusted.
+        /// Call this again after the user changes the display scale, in either
+        /// direction. Calling it when the factor has not changed is a no-op and
+        /// does not re-fire <see cref="OnScaled"/>; the subclass fix-up should
+        /// still derive from base (100%) values, since OnScaled receives the
+        /// absolute factor each time it does fire.
         /// </summary>
         protected void FitToDpi()
         {
@@ -139,13 +145,44 @@ namespace WinformsDpi
             // Gate on the factor, not on a "have I ever scaled" flag: the flag is set
             // by WM_DPICHANGED too, so keying off it made a documented second call
             // (after the user changes the display scale) silently do nothing.
-            float factor = DpiFactor;
-            if (factor <= 1.001f || Math.Abs(factor - _appliedFactor) <= 0.001f)
-                return;
+            // No lower bound on the factor either: going back from 175% to 100%
+            // must scale the layout down again, exactly as WM_DPICHANGED does.
+            ApplyFactor(DpiFactor);
+        }
 
-            Scale(new SizeF(factor / _appliedFactor, factor / _appliedFactor));
+        // The one scaling path, shared by FitToDpi and WM_DPICHANGED so the two
+        // cannot disagree about shrinking, idempotence, or when OnScaled fires.
+        private bool ApplyFactor(float factor)
+        {
+            float ratio;
+            if (!TryComputeRatio(factor, _appliedFactor, out ratio))
+                return false;
+            Scale(new SizeF(ratio, ratio));
             _appliedFactor = factor;
             OnScaled(factor);
+            return true;
+        }
+
+        /// <summary>
+        /// Pure scaling decision, split out so it can be tested without a window:
+        /// scale only when the factor actually changed, in either direction.
+        /// </summary>
+        internal static bool TryComputeRatio(float factor, float appliedFactor, out float ratio)
+        {
+            ratio = 1f;
+            if (factor <= 0f || appliedFactor <= 0f)
+                return false;
+            if (Math.Abs(factor - appliedFactor) <= 0.001f)
+                return false;
+            ratio = factor / appliedFactor;
+            return true;
+        }
+
+        /// <summary>WM_DPICHANGED packs the new DPI into wParam's low word.</summary>
+        internal static float FactorFromWParam(IntPtr wParam)
+        {
+            int dpi = (int)(wParam.ToInt64() & 0xFFFF);
+            return dpi > 0 ? dpi / 96f : 0f;
         }
 
         /// <summary>Called after a scale was actually applied; override to scale columns.</summary>

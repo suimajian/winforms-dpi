@@ -1,5 +1,12 @@
 name: build
 
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
@@ -11,6 +18,7 @@ jobs:
   compile:
     # WinForms targets .NET Framework 4.x; the in-box csc.exe only exists on Windows.
     runs-on: windows-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Compile sample and run the tests

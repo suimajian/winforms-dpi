@@ -1,7 +1,14 @@
-__pycache__/
-*.py[cod]
-.pytest_cache/
+# .NET / csc build output
+[Bb]in/
+[Oo]bj/
 build/
-dist/
-*.egg-info/
-.venv/
+*.exe
+*.pdb
+*.dll
+*.nupkg
+TestResults/
+
+# Visual Studio / user state
+.vs/
+*.user
+*.suo
